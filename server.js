@@ -27,6 +27,13 @@ const configuredPublicBaseUrl = normalizePublicBaseUrl(process.env.PUBLIC_BASE_U
 
 app.disable('x-powered-by');
 app.use(express.json({ limit: '512kb' }));
+const pdfRoot = path.join(__dirname, 'node_modules', 'pdfjs-dist');
+for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+  app.get('/pdfjs/' + file, (req, res) => res.sendFile(path.join(pdfRoot, 'legacy', 'build', file)));
+}
+for (const folder of ['cmaps', 'standard_fonts', 'wasm']) {
+  app.use('/pdfjs/' + folder, express.static(path.join(pdfRoot, folder), publicStaticOptions));
+}
 app.use(express.static(path.join(__dirname, 'public'), publicStaticOptions));
 const uploadsDir = photoStorageDirectory(process.env.PHOTO_STORAGE_DIR, path.join(__dirname, 'uploads'));
 const workspaceFile = path.resolve(process.env.WORKSPACE_STORAGE_FILE || path.join(__dirname, 'data', 'workspace.json'));

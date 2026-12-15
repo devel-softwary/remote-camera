@@ -1,3 +1,4 @@
+import { renderPdfLayer } from './pdf-layer.js';
 import { loadConfig, wsUrl, setStatus, formatBytes } from './common.js';
 import { addRemoteIceCandidate, flushRemoteIceCandidates, webRtcFailureMessage } from './webrtc-ice.js';
 import { canCaptureArea, canDownloadProject, canStartPointSession, isProjectSelected, layerFileKind, layerValidationError, linkPhotoPointsToAreas, nextPhotoPointName, nextProjectName, normalizeInterventionLayers, photoPointsForLayer, removePhotoPoint, renamePhotoPoint, reopenInterventionArea } from './controller-model.js';
@@ -429,7 +430,7 @@ function updateProjectUi() {
   [sessionSection, cameraQrSection].forEach(section => section.setAttribute('aria-disabled', String(!projectSelected)));
   copyLinkBtn.disabled = !projectSelected || !session || session.project !== project;
   cadFileName.textContent = activeLayer ? `${activeLayer.name} (${formatBytes(activeLayer.size)})` : (layers.length ? 'Seleziona un layer.' : 'Nessun layer caricato.');
-  dwgState.textContent = activeLayer ? (/\.dwg$/i.test(activeLayer.name) ? 'DWG caricato: per disegnare serve la conversione in DXF.' : `Layer attivo: ${activeLayer.name}`) : 'Aggiungi un’immagine o un file DWG/DXF per iniziare.';
+  dwgState.textContent = activeLayer ? (/\.dwg$/i.test(activeLayer.name) ? 'DWG caricato: per disegnare serve la conversione in DXF.' : `Layer attivo: ${activeLayer.name}`) : 'Aggiungi un’immagine, un PDF (prima pagina) o un file DWG/DXF per iniziare.';
   renderCad();
   renderAreas();
   if (projectSelected && activeLayer && !drawing && !loadingLayerIds.has(activeLayer.id)) void restoreProjectLayer(project, activeLayer);
@@ -580,8 +581,8 @@ function loadLayerImage(file) {
 }
 
 async function createLayerDrawing(file, name, kind) {
-  if (kind === 'image') {
-    const image = await loadLayerImage(file);
+  if (kind === 'image' || kind === 'pdf') {
+    const image = await loadLayerImage(kind === 'pdf' ? await renderPdfLayer(file) : file);
     const bounds = { x: 0, y: -image.height, width: image.width, height: image.height };
     return { shapes: [], bounds, view: { ...bounds }, imageUrl: image.imageUrl };
   }

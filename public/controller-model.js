@@ -22,14 +22,16 @@ export function isLayerImage(file) {
 
 export function layerFileKind(file) {
   if (isLayerImage(file)) return 'image';
+  if (file && /\.pdf$/i.test(file.name) && (!file.type || file.type === 'application/pdf')) return 'pdf';
   if (isCadFile(file)) return 'cad';
   return '';
 }
 
 export function layerValidationError(file) {
-  if (!file) return 'Seleziona un’immagine o un file DWG/DXF.';
+  if (!file) return 'Seleziona un’immagine, un PDF (prima pagina) o un file DWG/DXF.';
   const kind = layerFileKind(file);
-  if (!kind) return 'Sono supportati PNG, JPG, WEBP, GIF, DWG e DXF.';
+  if (!kind) return 'Sono supportati PNG, JPG, WEBP, GIF, PDF, DWG e DXF.';
+  if (kind === 'pdf' && file.size > 50 * 1024 * 1024) return 'Il PDF supera il limite di 50 MB.';
   if (kind === 'image' && file.size > MAX_LAYER_IMAGE_SIZE) return 'L’immagine supera il limite di 20 MB.';
   if (kind === 'cad' && file.size > MAX_CAD_SIZE) return 'Il file CAD supera il limite di 50 MB.';
   return '';

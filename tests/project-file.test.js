@@ -34,3 +34,12 @@ await assert.rejects(readProject(exportProject({ ...project, layers: [{ id: 'a',
 const empty = await readProject(exportProject({ name: 'Empty', layers: [], points: [], areas: [] }, []));
 assert.deepEqual(empty.layers, []);
 console.log('Project file tests passed');
+
+const pdf = new Blob(['%PDF-1.7']);
+const pdfProject = await readProject(exportProject({
+  ...project, layers: [{ id: 'b', name: 'pianta.pdf', size: pdf.size }]
+}, [{ id: 'b', blob: pdf }]));
+assert.equal(pdfProject.layers[0].kind, 'pdf');
+assert.equal(pdfProject.files[0].type, 'application/pdf');
+assert.equal(await pdfProject.files[0].text(), await pdf.text());
+assert.equal(pdfProject.points[0].layerId, pdfProject.active);

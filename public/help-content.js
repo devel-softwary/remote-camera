@@ -1,6 +1,6 @@
 export const HELP_STEPS = [
   { title: 'Crea un progetto' },
-  { title: 'Carica un’immagine o un file DWG/DXF come layer' },
+  { title: 'Carica un’immagine, un PDF (prima pagina) o un file DWG/DXF come layer' },
   { title: 'Crea uno o più punti foto sul layer' },
   {
     title: 'Avvia una sessione',

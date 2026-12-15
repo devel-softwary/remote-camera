@@ -63,7 +63,7 @@ export async function readProject(file) {
     check(end <= file.size);
     const extension = item.name.split('.').pop().toLowerCase();
     const kind = layerFileKind({ name: item.name });
-    const type = kind === 'image' ? 'image/' + (extension === 'jpg' ? 'jpeg' : extension) : '';
+    const type = kind === 'pdf' ? 'application/pdf' : kind === 'image' ? 'image/' + (extension === 'jpg' ? 'jpeg' : extension) : '';
     files.push(new File([file.slice(offset, end)], item.name, { type }));
     offset = end;
     return { id: crypto.randomUUID(), name: item.name, size: item.size, kind };

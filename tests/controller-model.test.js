@@ -17,7 +17,10 @@ assert.equal(isLayerImage({ name: 'planimetria.svg', type: 'image/svg+xml' }), f
 assert.equal(isLayerImage({ name: 'planimetria.jpg', type: 'text/html' }), false);
 assert.equal(layerFileKind({ name: 'planimetria.webp', type: 'image/webp' }), 'image');
 assert.equal(layerFileKind({ name: 'planimetria.dwg' }), 'cad');
-assert.equal(layerValidationError({ name: 'planimetria.pdf', type: 'application/pdf', size: 1 }), 'Sono supportati PNG, JPG, WEBP, GIF, DWG e DXF.');
+assert.equal(layerValidationError({ name: 'planimetria.pdf', type: 'application/pdf', size: 1 }), '');
+assert.equal(layerFileKind({ name: 'PIANTA.PDF' }), 'pdf');
+assert.equal(layerFileKind({ name: 'pianta.pdf', type: 'text/html' }), '');
+assert.equal(layerValidationError({ name: 'pianta.pdf', size: 50 * 1024 * 1024 + 1 }), 'Il PDF supera il limite di 50 MB.');
 assert.equal(layerValidationError({ name: 'planimetria.png', type: 'image/png', size: MAX_LAYER_IMAGE_SIZE + 1 }), 'L’immagine supera il limite di 20 MB.');
 assert.equal(layerValidationError({ name: 'planimetria.png', type: 'image/png', size: MAX_LAYER_IMAGE_SIZE }), '');
 assert.deepEqual(normalizeInterventionLayers({ name: 'planimetria.png', size: 12, kind: 'image' }, 'legacy'), [
@@ -167,3 +170,9 @@ assert.deepEqual(HELP_STEPS[3].details, [
   'Il QR è vincolato al progetto; puoi cambiare punto foto senza scollegare la camera.',
   'Il cellulare potrà riagganciarsi fino alla scadenza.'
 ]);
+
+const { pdfViewport } = await import('../public/pdf-layer.js');
+const page = (width, height) => ({ getViewport: ({ scale }) => ({ width: width * scale, height: height * scale }) });
+assert.deepEqual(pdfViewport(page(8000, 4000)), { width: 4096, height: 2048 });
+assert.ok(pdfViewport(page(600, 600)).width <= Math.ceil(Math.sqrt(12000000)));
+assert.throws(() => pdfViewport(page(0, 600)), /Dimensioni PDF/);
