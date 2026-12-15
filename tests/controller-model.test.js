@@ -165,6 +165,12 @@ assert.equal(safeFolderName('Area 01'), 'Area 01');
 assert.equal(safeFolderName('../segreto'), '');
 assert.equal(photoExtension('image/png'), 'png');
 assert.equal(HELP_STEPS.length, 5);
+const layerHelp = HELP_STEPS[1].details.join(' ');
+for (const label of ['Aggiungi layer', 'Layer attivo', 'Elimina layer']) {
+  assert.ok(layerHelp.includes(label));
+}
+assert.match(layerHelp, /propri punti foto/);
+assert.match(layerHelp, /PDF .*prima pagina/);
 assert.deepEqual(HELP_STEPS[3].details, [
   'Seleziona prima il punto foto.',
   'Il QR è vincolato al progetto; puoi cambiare punto foto senza scollegare la camera.',

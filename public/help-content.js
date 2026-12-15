@@ -1,6 +1,14 @@
 export const HELP_STEPS = [
   { title: 'Crea un progetto' },
-  { title: 'Carica un’immagine, un PDF (prima pagina) o un file DWG/DXF come layer' },
+  {
+    title: 'Gestisci più layer nello stesso progetto',
+    details: [
+      'Usa “Aggiungi layer” per ogni file, ad esempio una pianta per piano.',
+      'Puoi caricare immagini, PDF (solo la prima pagina), DXF e DWG. Per inserire punti su un DWG, convertilo prima in DXF.',
+      'Scegli la pianta da visualizzare in “Layer attivo”. Ogni layer mostra solo i propri punti foto.',
+      'Per rimuovere un layer, selezionalo e premi “Elimina layer”.'
+    ]
+  },
   { title: 'Crea uno o più punti foto sul layer' },
   {
     title: 'Avvia una sessione',
