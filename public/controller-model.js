@@ -35,6 +35,20 @@ export function layerValidationError(file) {
   return '';
 }
 
+export function normalizeInterventionLayers(value, legacyId) {
+  const layers = Array.isArray(value) ? value : (value?.name ? [{ ...value, id: legacyId }] : []);
+  const seen = new Set();
+  return layers.filter(layer => {
+    if (!layer || typeof layer.id !== 'string' || !layer.id || typeof layer.name !== 'string' || !layer.name || seen.has(layer.id)) return false;
+    seen.add(layer.id);
+    return true;
+  });
+}
+
+export function photoPointsForLayer(points, layerId) {
+  return points.filter(point => point.layerId === layerId);
+}
+
 export function nextProjectName(existingNames, requestedName) {
   const name = requestedName.trim();
   if (!name) return '';

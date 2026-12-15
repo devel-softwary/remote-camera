@@ -1,6 +1,6 @@
 import { loadConfig, wsUrl, setStatus, formatBytes } from './common.js';
 import { addRemoteIceCandidate, flushRemoteIceCandidates, webRtcFailureMessage } from './webrtc-ice.js';
-import { canCaptureArea, canDownloadProject, canStartPointSession, isProjectSelected, layerFileKind, layerValidationError, linkPhotoPointsToAreas, nextPhotoPointName, nextProjectName, removePhotoPoint, renamePhotoPoint, reopenInterventionArea } from './controller-model.js';
+import { canCaptureArea, canDownloadProject, canStartPointSession, isProjectSelected, layerFileKind, layerValidationError, linkPhotoPointsToAreas, nextPhotoPointName, nextProjectName, normalizeInterventionLayers, photoPointsForLayer, removePhotoPoint, renamePhotoPoint, reopenInterventionArea } from './controller-model.js';
 import { createPhotoPoint, drawingBounds, isPointerDrag, parseDxf } from './cad-viewer.js';
 import { HELP_STEPS } from './help-content.js';
 import { cameraSessionLink, localCameraLink } from './session-links.js';
@@ -8,7 +8,7 @@ import { createThumbnail, deleteThumbnail, loadThumbnail, saveThumbnail, thumbna
 import { createPhotoLazyLoader } from './photo-lazy-loader.js';
 import { clampPhotoZoom, photoZoomRange } from './photo-viewer.js';
 import { CAPTURE_TIMEOUT_MS, canStartCapture, isCompletePhoto, isCurrentCapture } from './capture-lifecycle.js';
-import { deleteLayerFile, loadLayerFile, moveLayerFile, saveLayerFile } from './layer-storage.js';
+import { deleteLayerFile, legacyLayerId, loadLayerFile, moveLayerFile, saveLayerFile } from './layer-storage.js';
 import { capturePreviewDataUrl, freezeVideoPreview } from './capture-preview.js';
 import { GENERIC_WORK_PROFILE, MARADONA_WORK_PROFILE, maradonaPointName, normalizeMaradonaLocation, normalizeWorkProfile } from './work-profile.js';
 import { cameraDiagnostics, normalizedVideoPoint } from './camera-capabilities.js';
@@ -44,6 +44,7 @@ const capabilitiesEl = document.querySelector('#capabilities');
 const expiryEl = document.querySelector('#expiry');
 const projectSelect = document.querySelector('#projectSelect');
 const projectProfile = document.querySelector('#projectProfile');
+const interventionLayerSelect = document.querySelector('#interventionLayerSelect');
 const newProjectBtn = document.querySelector('#newProject');
 const syncWorkspaceBtn = document.querySelector('#syncWorkspace');
 const renameProjectBtn = document.querySelector('#renameProject');
@@ -103,14 +104,15 @@ let cameraInfo = null;
 let projects = [];
 let projectProfilesByProject = {};
 let cadByProject = {};
+let activeLayerByProject = {};
 let photoPointsByProject = {};
 let areasByProject = {};
 let cadShapes = [];
 let cadBounds = null;
 let cadView = null;
 let layerImageUrl = '';
-const cadDrawingByProject = {};
-const loadingLayerProjects = new Set();
+const cadDrawingByLayer = {};
+const loadingLayerIds = new Set();
 let addingPhotoPoint = false;
 let pendingPhotoPoint = null;
 let selectedPhotoPointId = null;
@@ -151,13 +153,29 @@ function loadWorkspace() {
     projects = JSON.parse(localStorage.getItem('remote-camera-projects') || '[]');
     projectProfilesByProject = JSON.parse(localStorage.getItem('remote-camera-project-profiles') || '{}');
     cadByProject = JSON.parse(localStorage.getItem('remote-camera-cad') || '{}');
+    activeLayerByProject = JSON.parse(localStorage.getItem('remote-camera-active-layers') || '{}');
     photoPointsByProject = JSON.parse(localStorage.getItem('remote-camera-photo-points') || '{}');
     areasByProject = JSON.parse(localStorage.getItem('remote-camera-areas') || '{}');
-    if (!Array.isArray(projects) || typeof projectProfilesByProject !== 'object' || !projectProfilesByProject || typeof cadByProject !== 'object' || !cadByProject || typeof photoPointsByProject !== 'object' || !photoPointsByProject || typeof areasByProject !== 'object' || !areasByProject) throw new Error('Invalid workspace');
-  } catch { projects = []; projectProfilesByProject = {}; cadByProject = {}; photoPointsByProject = {}; areasByProject = {}; }
+    if (!Array.isArray(projects) || typeof projectProfilesByProject !== 'object' || !projectProfilesByProject || typeof cadByProject !== 'object' || !cadByProject || typeof activeLayerByProject !== 'object' || !activeLayerByProject || typeof photoPointsByProject !== 'object' || !photoPointsByProject || typeof areasByProject !== 'object' || !areasByProject) throw new Error('Invalid workspace');
+  } catch { projects = []; projectProfilesByProject = {}; cadByProject = {}; activeLayerByProject = {}; photoPointsByProject = {}; areasByProject = {}; }
   for (const project of projects) projectProfilesByProject[project] = normalizeWorkProfile(projectProfilesByProject[project]);
   let migrated = false;
-  for (const project of projects) migrated = linkPhotoPointsToAreas(photoPointsByProject[project] || [], areasByProject[project] ||= []) || migrated;
+  for (const project of projects) {
+    const storedLayers = cadByProject[project];
+    cadByProject[project] = normalizeInterventionLayers(storedLayers, legacyLayerId(project));
+    if (!Array.isArray(storedLayers)) migrated = true;
+    if (!cadByProject[project].some(layer => layer.id === activeLayerByProject[project])) {
+      activeLayerByProject[project] = cadByProject[project][0]?.id || '';
+      migrated = true;
+    }
+    const points = photoPointsByProject[project] || [];
+    if (cadByProject[project][0]) {
+      for (const point of points) {
+        if (!point.layerId) { point.layerId = cadByProject[project][0].id; migrated = true; }
+      }
+    }
+    migrated = linkPhotoPointsToAreas(points, areasByProject[project] ||= []) || migrated;
+  }
   if (migrated) saveWorkspace();
   renderProjects();
 }
@@ -166,6 +184,7 @@ function saveWorkspace() {
   localStorage.setItem('remote-camera-projects', JSON.stringify(projects));
   localStorage.setItem('remote-camera-project-profiles', JSON.stringify(projectProfilesByProject));
   localStorage.setItem('remote-camera-cad', JSON.stringify(cadByProject));
+  localStorage.setItem('remote-camera-active-layers', JSON.stringify(activeLayerByProject));
   localStorage.setItem('remote-camera-photo-points', JSON.stringify(photoPointsByProject));
   localStorage.setItem('remote-camera-areas', JSON.stringify(areasByProject));
 }
@@ -283,9 +302,19 @@ function renderAreas() {
       const item = document.createElement('div'); item.className = `photo-point-list-item${area?.id === areaSelect.value ? ' active' : ''}`; item.setAttribute('role', 'listitem');
       const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary photo-point-select'; button.dataset.areaId = area?.id || ''; button.setAttribute('aria-pressed', String(area?.id === areaSelect.value));
       const name = document.createElement('span'); name.textContent = point.label;
-      const status = document.createElement('span'); status.className = 'photo-point-list-status'; status.textContent = area?.status === 'closed' ? 'Chiuso' : `${area?.photos?.length || 0} foto`;
+      const layerName = projectLayers(project).find(layer => layer.id === point.layerId)?.name;
+      const status = document.createElement('span'); status.className = 'photo-point-list-status'; status.textContent = `${area?.status === 'closed' ? 'Chiuso' : `${area?.photos?.length || 0} foto`}${layerName ? ` · ${layerName}` : ''}`;
       button.append(name, status);
-      button.addEventListener('click', () => { areaSelect.value = area.id; selectedPhotoPointId = point.id; renderAreas(); publishActiveArea(); });
+      button.addEventListener('click', () => {
+        areaSelect.value = area.id;
+        selectedPhotoPointId = point.id;
+        if (point.layerId && activeLayerByProject[project] !== point.layerId) {
+          activeLayerByProject[project] = point.layerId;
+          saveWorkspace();
+          updateProjectUi();
+        } else renderAreas();
+        publishActiveArea();
+      });
       const actions = document.createElement('div'); actions.className = 'photo-point-list-actions';
       if (isMaradona && area?.location) {
         const excel = createPointActionButton(`Scarica Excel ${point.label}`, 'point-action-excel', []); excel.textContent = 'XLSX';
@@ -372,8 +401,13 @@ function updateProjectUi() {
   const projectSelected = isProjectSelected(project);
   projectProfile.disabled = !projectSelected;
   projectProfile.value = projectSelected ? normalizeWorkProfile(projectProfilesByProject[project]).type : GENERIC_WORK_PROFILE;
-  const cad = cadByProject[project];
-  const drawing = cadDrawingByProject[project];
+  const layers = projectLayers(project);
+  const activeLayer = activeProjectLayer(project);
+  interventionLayerSelect.replaceChildren(new Option('Nessun layer', ''));
+  layers.forEach(layer => interventionLayerSelect.add(new Option(layer.name, layer.id)));
+  interventionLayerSelect.value = activeLayer?.id || '';
+  interventionLayerSelect.disabled = !projectSelected || !layers.length;
+  const drawing = activeLayer ? cadDrawingByLayer[activeLayer.id] : null;
   cadShapes = drawing?.shapes || [];
   cadBounds = drawing?.bounds || null;
   cadView = drawing?.view || (cadBounds && { ...cadBounds });
@@ -383,20 +417,30 @@ function updateProjectUi() {
   deleteProjectBtn.disabled = !projectSelected;
   downloadProjectBtn.disabled = !canDownloadProject(project);
   uploadCadBtn.disabled = !projectSelected;
-  deleteCadBtn.disabled = !cad;
+  deleteCadBtn.disabled = !activeLayer;
   addPhotoPointBtn.disabled = !drawableLayer;
   [zoomInCadBtn, zoomOutCadBtn, resetCadViewBtn].forEach(button => button.disabled = !drawableLayer);
   areaSection.setAttribute('aria-disabled', String(!projectSelected));
   [sessionSection, cameraQrSection].forEach(section => section.setAttribute('aria-disabled', String(!projectSelected)));
   copyLinkBtn.disabled = !projectSelected || !session || session.project !== project;
-  cadFileName.textContent = cad ? `${cad.name} (${formatBytes(cad.size)})` : 'Nessun layer caricato.';
-  dwgState.textContent = cad ? (/\.dwg$/i.test(cad.name) ? 'DWG caricato: per disegnare serve la conversione in DXF.' : `Layer attivo: ${cad.name}`) : 'Carica un’immagine o un file DWG/DXF per iniziare.';
+  cadFileName.textContent = activeLayer ? `${activeLayer.name} (${formatBytes(activeLayer.size)})` : (layers.length ? 'Seleziona un layer.' : 'Nessun layer caricato.');
+  dwgState.textContent = activeLayer ? (/\.dwg$/i.test(activeLayer.name) ? 'DWG caricato: per disegnare serve la conversione in DXF.' : `Layer attivo: ${activeLayer.name}`) : 'Aggiungi un’immagine o un file DWG/DXF per iniziare.';
   renderCad();
   renderAreas();
-  if (projectSelected && cad && !drawing && !loadingLayerProjects.has(project)) void restoreProjectLayer(project);
+  if (projectSelected && activeLayer && !drawing && !loadingLayerIds.has(activeLayer.id)) void restoreProjectLayer(project, activeLayer);
+}
+
+function projectLayers(project = projectSelect.value) {
+  return Array.isArray(cadByProject[project]) ? cadByProject[project] : [];
+}
+
+function activeProjectLayer(project = projectSelect.value) {
+  const layers = projectLayers(project);
+  return layers.find(layer => layer.id === activeLayerByProject[project]) || layers[0] || null;
 }
 
 function projectPoints() { return photoPointsByProject[projectSelect.value] || []; }
+function visibleProjectPoints() { return photoPointsForLayer(projectPoints(), activeProjectLayer()?.id); }
 function renderCad() {
   const pendingPoint = pendingPhotoPoint?.project === projectSelect.value ? pendingPhotoPoint : null;
   const isMaradona = normalizeWorkProfile(projectProfilesByProject[projectSelect.value]).type === MARADONA_WORK_PROFILE;
@@ -434,7 +478,7 @@ function renderCad() {
     node.setAttribute('class', 'cad-shape');
     svg.append(node);
   }
-  for (const point of projectPoints()) {
+  for (const point of visibleProjectPoints()) {
     const marker = document.createElementNS(svg.namespaceURI, 'circle'); marker.setAttribute('cx', point.x); marker.setAttribute('cy', -point.y); marker.setAttribute('r', Math.max(box.width, box.height) * .012); marker.setAttribute('class', `photo-marker${point.id === selectedPhotoPointId ? ' selected' : ''}`); marker.dataset.pointId = point.id; svg.append(marker);
     const label = document.createElementNS(svg.namespaceURI, 'text'); label.setAttribute('x', point.x + Math.max(box.width, box.height) * .018); label.setAttribute('y', -point.y); label.setAttribute('font-size', Math.max(box.width, box.height) * .022); label.setAttribute('dominant-baseline', 'middle'); label.setAttribute('class', 'photo-marker-label'); label.textContent = point.label; svg.append(label);
   }
@@ -466,7 +510,8 @@ function handleCadPan(event) {
   const rect = event.currentTarget.getBoundingClientRect();
   cadView = { ...cadView, x: cadView.x + (cadPan.x - event.clientX) * cadView.width / rect.width, y: cadView.y + (cadPan.y - event.clientY) * cadView.height / rect.height };
   cadPan = { ...cadPan, x: event.clientX, y: event.clientY };
-  cadDrawingByProject[projectSelect.value].view = cadView;
+  const drawing = cadDrawingByLayer[activeProjectLayer()?.id];
+  if (drawing) drawing.view = cadView;
   event.currentTarget.setAttribute('viewBox', `${cadView.x} ${cadView.y} ${cadView.width} ${cadView.height}`);
 }
 
@@ -475,7 +520,7 @@ function handleCadClick(event) {
   const marker = event.target.closest('.photo-marker');
   if (marker) {
     selectedPhotoPointId = marker.dataset.pointId; addingPhotoPoint = false; addPhotoPointBtn.classList.remove('active');
-    const selectedPoint = projectPoints().find(point => point.id === selectedPhotoPointId);
+    const selectedPoint = visibleProjectPoints().find(point => point.id === selectedPhotoPointId);
     if (selectedPoint?.areaId) { areaSelect.value = selectedPoint.areaId; renderAreas(); publishActiveArea(); } else renderCad();
     return;
   }
@@ -494,7 +539,7 @@ function handleCadDoubleClick(event) {
 }
 
 function beginPhotoPoint(x, y) {
-  pendingPhotoPoint = { project: projectSelect.value, x, y };
+  pendingPhotoPoint = { project: projectSelect.value, layerId: activeProjectLayer()?.id, x, y };
   addingPhotoPoint = false;
   addPhotoPointBtn.classList.remove('active');
   photoPointName.value = '';
@@ -510,7 +555,9 @@ function changeCadZoom(factor) {
   if (!cadView) return;
   const width = cadView.width * factor; const height = cadView.height * factor;
   cadView = { x: cadView.x + (cadView.width - width) / 2, y: cadView.y + (cadView.height - height) / 2, width, height };
-  cadDrawingByProject[projectSelect.value].view = cadView; renderCad();
+  const drawing = cadDrawingByLayer[activeProjectLayer()?.id];
+  if (drawing) drawing.view = cadView;
+  renderCad();
 }
 
 function revokeLayerImage(drawing) {
@@ -543,24 +590,23 @@ async function createLayerDrawing(file, name, kind) {
   return { shapes: [], bounds: null, view: null, unsupported: true };
 }
 
-async function restoreProjectLayer(project) {
-  loadingLayerProjects.add(project);
-  if (projectSelect.value === project) dwgState.textContent = 'Caricamento layer…';
+async function restoreProjectLayer(project, layer) {
+  loadingLayerIds.add(layer.id);
+  if (projectSelect.value === project && activeProjectLayer(project)?.id === layer.id) dwgState.textContent = 'Caricamento layer…';
   try {
-    const record = await loadLayerFile(project);
+    const record = await loadLayerFile(project, layer.id);
     if (!record) {
-      if (projectSelect.value === project) dwgState.textContent = 'File layer non disponibile: caricalo nuovamente.';
+      if (projectSelect.value === project && activeProjectLayer(project)?.id === layer.id) dwgState.textContent = 'File layer non disponibile: caricalo nuovamente.';
       return;
     }
-    const metadata = cadByProject[project];
-    const kind = metadata?.kind || layerFileKind(record);
+    const kind = layer.kind || layerFileKind(record);
     const drawing = await createLayerDrawing(record.blob, record.name, kind);
-    if (drawing) cadDrawingByProject[project] = drawing;
-    if (projectSelect.value === project) updateProjectUi();
+    if (drawing) cadDrawingByLayer[layer.id] = drawing;
+    if (projectSelect.value === project && activeProjectLayer(project)?.id === layer.id) updateProjectUi();
   } catch (error) {
-    if (projectSelect.value === project) dwgState.textContent = `Impossibile ripristinare il layer: ${error.message}`;
+    if (projectSelect.value === project && activeProjectLayer(project)?.id === layer.id) dwgState.textContent = `Impossibile ripristinare il layer: ${error.message}`;
   } finally {
-    loadingLayerProjects.delete(project);
+    loadingLayerIds.delete(layer.id);
   }
 }
 
@@ -1074,7 +1120,29 @@ downloadProjectBtn.addEventListener('click', async () => {
 
 projectSelect.addEventListener('change', () => { pendingPhotoPoint = null; addingPhotoPoint = false; addPhotoPointBtn.classList.remove('active'); updateProjectUi(); });
 
-areaSelect.addEventListener('change', () => { renderAreas(); publishActiveArea(); });
+interventionLayerSelect.addEventListener('change', () => {
+  const project = projectSelect.value;
+  activeLayerByProject[project] = interventionLayerSelect.value;
+  pendingPhotoPoint = null;
+  addingPhotoPoint = false;
+  addPhotoPointBtn.classList.remove('active');
+  selectedPhotoPointId = null;
+  saveWorkspace();
+  updateProjectUi();
+});
+
+areaSelect.addEventListener('change', () => {
+  const point = projectPoints().find(item => item.areaId === areaSelect.value);
+  const project = projectSelect.value;
+  const layerExists = point?.layerId && projectLayers(project).some(layer => layer.id === point.layerId);
+  if (layerExists && activeLayerByProject[project] !== point.layerId) {
+    activeLayerByProject[project] = point.layerId;
+    selectedPhotoPointId = point.id;
+    saveWorkspace();
+    updateProjectUi();
+  } else renderAreas();
+  publishActiveArea();
+});
 startPointSessionBtn.addEventListener('click', startSessionForSelectedPoint);
 startLocalSessionBtn.addEventListener('click', async () => {
   if (!(await syncWorkspace())) return;
@@ -1126,7 +1194,7 @@ renameProjectBtn.addEventListener('click', async () => {
   const name = nextProjectName(projects.filter(project => project !== current), window.prompt('Nuovo nome progetto:', current) || '');
   if (!name) return;
   try {
-    if (cadByProject[current]) await moveLayerFile(current, name);
+    if (projectLayers(current).length) await moveLayerFile(current, name);
   } catch (error) {
     window.alert(`Impossibile rinominare il layer: ${error.message}`);
     return;
@@ -1134,7 +1202,7 @@ renameProjectBtn.addEventListener('click', async () => {
   projects = projects.map(project => project === current ? name : project);
   projectProfilesByProject[name] = projectProfilesByProject[current]; delete projectProfilesByProject[current];
   if (cadByProject[current]) { cadByProject[name] = cadByProject[current]; delete cadByProject[current]; }
-  if (cadDrawingByProject[current]) { cadDrawingByProject[name] = cadDrawingByProject[current]; delete cadDrawingByProject[current]; }
+  if (activeLayerByProject[current]) { activeLayerByProject[name] = activeLayerByProject[current]; delete activeLayerByProject[current]; }
   if (photoPointsByProject[current]) { photoPointsByProject[name] = photoPointsByProject[current]; delete photoPointsByProject[current]; }
   if (areasByProject[current]) { areasByProject[name] = areasByProject[current]; delete areasByProject[current]; }
   saveWorkspace();
@@ -1147,12 +1215,12 @@ deleteProjectBtn.addEventListener('click', async () => {
   const current = projectSelect.value;
   if (uploadingProjectCounts.has(current) || [...queuedCaptures.values()].some(item => item.context.project === current)) { window.alert('Attendi il completamento degli invii prima di eliminare il progetto.'); return; }
   if (!current || !window.confirm(`Eliminare il progetto “${current}”?`)) return;
-  try { await deleteLayerFile(current); } catch (error) { window.alert(`Impossibile eliminare il layer: ${error.message}`); return; }
+  try { await deleteLayerFile(current); } catch (error) { window.alert(`Impossibile eliminare i layer: ${error.message}`); return; }
   projects = projects.filter(project => project !== current);
   delete projectProfilesByProject[current];
-  revokeLayerImage(cadDrawingByProject[current]);
+  projectLayers(current).forEach(layer => revokeLayerImage(cadDrawingByLayer[layer.id]));
   delete cadByProject[current];
-  delete cadDrawingByProject[current];
+  delete activeLayerByProject[current];
   delete photoPointsByProject[current];
   delete areasByProject[current];
   saveWorkspace();
@@ -1165,21 +1233,27 @@ cadFile.addEventListener('change', async () => {
   const error = layerValidationError(file);
   if (error) { if (file) window.alert(error); cadFile.value = ''; return; }
   const project = projectSelect.value;
-  const previousDrawing = cadDrawingByProject[project];
+  if (!project) { cadFile.value = ''; return; }
+  const previousLayers = projectLayers(project);
+  const hadLayers = previousLayers.length > 0;
+  const layerId = crypto.randomUUID();
   let drawing = null;
   try {
     const kind = layerFileKind(file);
     drawing = await createLayerDrawing(file, file.name, kind);
-    await saveLayerFile(project, file);
-    revokeLayerImage(previousDrawing);
-    if (drawing) cadDrawingByProject[project] = drawing;
-    else delete cadDrawingByProject[project];
-    cadByProject[project] = { name: file.name, size: file.size, kind };
+    await saveLayerFile(project, file, layerId);
+    const layer = { id: layerId, name: file.name, size: file.size, kind };
+    (cadByProject[project] ||= []).push(layer);
+    if (!hadLayers) {
+      for (const point of projectPoints()) if (!point.layerId) point.layerId = layerId;
+    }
+    if (drawing) cadDrawingByLayer[layerId] = drawing;
+    activeLayerByProject[project] = layerId;
     selectedPhotoPointId = null;
     saveWorkspace();
     updateProjectUi();
   } catch (uploadError) {
-    if (drawing !== previousDrawing) revokeLayerImage(drawing);
+    if (!cadDrawingByLayer[layerId]) revokeLayerImage(drawing);
     window.alert(uploadError.message);
   } finally {
     cadFile.value = '';
@@ -1188,11 +1262,17 @@ cadFile.addEventListener('change', async () => {
 
 deleteCadBtn.addEventListener('click', async () => {
   const project = projectSelect.value;
-  if (!project || !window.confirm('Rimuovere il layer dal progetto?')) return;
-  try { await deleteLayerFile(project); } catch (error) { window.alert(error.message); return; }
-  revokeLayerImage(cadDrawingByProject[project]);
-  delete cadByProject[project];
-  cadShapes = []; cadBounds = null; cadView = null; layerImageUrl = ''; delete cadDrawingByProject[project]; selectedPhotoPointId = null;
+  const layer = activeProjectLayer(project);
+  if (!project || !layer || !window.confirm(`Rimuovere il layer “${layer.name}” dal progetto?`)) return;
+  try { await deleteLayerFile(project, layer.id); } catch (error) { window.alert(error.message); return; }
+  revokeLayerImage(cadDrawingByLayer[layer.id]);
+  delete cadDrawingByLayer[layer.id];
+  cadByProject[project] = projectLayers(project).filter(item => item.id !== layer.id);
+  activeLayerByProject[project] = cadByProject[project][0]?.id || '';
+  if (selectedPhotoPointId && projectPoints().find(point => point.id === selectedPhotoPointId)?.layerId === layer.id) selectedPhotoPointId = null;
+  pendingPhotoPoint = null;
+  addingPhotoPoint = false;
+  addPhotoPointBtn.classList.remove('active');
   saveWorkspace();
   updateProjectUi();
 });
@@ -1220,6 +1300,7 @@ photoPointNameForm.addEventListener('submit', event => {
   }
   photoPointName.setCustomValidity('');
   const photoPoint = createPhotoPoint(points, pendingPhotoPoint.x, pendingPhotoPoint.y, name, location);
+  photoPoint.layerId = pendingPhotoPoint.layerId;
   (photoPointsByProject[pendingPhotoPoint.project] ||= []).push(photoPoint);
   linkPhotoPointsToAreas(photoPointsByProject[pendingPhotoPoint.project], areasByProject[pendingPhotoPoint.project] ||= []);
   areaSelect.value = photoPoint.areaId;
@@ -1233,7 +1314,12 @@ photoPointName.addEventListener('input', () => photoPointName.setCustomValidity(
 cancelPhotoPointBtn.addEventListener('click', () => { pendingPhotoPoint = null; renderCad(); });
 zoomInCadBtn.addEventListener('click', () => changeCadZoom(.75));
 zoomOutCadBtn.addEventListener('click', () => changeCadZoom(1.25));
-resetCadViewBtn.addEventListener('click', () => { cadView = cadBounds && { ...cadBounds }; if (cadDrawingByProject[projectSelect.value]) cadDrawingByProject[projectSelect.value].view = cadView; renderCad(); });
+resetCadViewBtn.addEventListener('click', () => {
+  cadView = cadBounds && { ...cadBounds };
+  const drawing = cadDrawingByLayer[activeProjectLayer()?.id];
+  if (drawing) drawing.view = cadView;
+  renderCad();
+});
 renderHelp();
 loadWorkspace();
 config = await loadConfig();

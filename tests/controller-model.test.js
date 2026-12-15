@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { MAX_CAD_SIZE, MAX_LAYER_IMAGE_SIZE, cadValidationError, canCaptureArea, canDownloadProject, canManageAreas, canStartPointSession, isCadFile, isLayerImage, isProjectSelected, layerFileKind, layerValidationError, linkPhotoPointsToAreas, nextPhotoPointName, nextProjectName, removePhotoPoint, renamePhotoPoint } from '../public/controller-model.js';
+import { MAX_CAD_SIZE, MAX_LAYER_IMAGE_SIZE, cadValidationError, canCaptureArea, canDownloadProject, canManageAreas, canStartPointSession, isCadFile, isLayerImage, isProjectSelected, layerFileKind, layerValidationError, linkPhotoPointsToAreas, nextPhotoPointName, nextProjectName, normalizeInterventionLayers, photoPointsForLayer, removePhotoPoint, renamePhotoPoint } from '../public/controller-model.js';
 import { createPhotoPoint, drawingBounds, isPointerDrag, parseDxf } from '../public/cad-viewer.js';
 import { authorizePhotoDelete, authorizePhotoUpload, createAllowedSessionAreas, createSessionBinding, createSessionStorageBinding, fieldSessionPayload, matchesSessionBinding } from '../session-policy.js';
 import { canCreateMappedArea, createInterventionArea, createMappedInterventionArea, nextAreaName, normalizeAreaVertices, openAreaForProject, reopenInterventionArea } from '../public/controller-model.js';
@@ -20,6 +20,15 @@ assert.equal(layerFileKind({ name: 'planimetria.dwg' }), 'cad');
 assert.equal(layerValidationError({ name: 'planimetria.pdf', type: 'application/pdf', size: 1 }), 'Sono supportati PNG, JPG, WEBP, GIF, DWG e DXF.');
 assert.equal(layerValidationError({ name: 'planimetria.png', type: 'image/png', size: MAX_LAYER_IMAGE_SIZE + 1 }), 'L’immagine supera il limite di 20 MB.');
 assert.equal(layerValidationError({ name: 'planimetria.png', type: 'image/png', size: MAX_LAYER_IMAGE_SIZE }), '');
+assert.deepEqual(normalizeInterventionLayers({ name: 'planimetria.png', size: 12, kind: 'image' }, 'legacy'), [
+  { name: 'planimetria.png', size: 12, kind: 'image', id: 'legacy' }
+]);
+assert.deepEqual(normalizeInterventionLayers([{ id: 'layer-1', name: 'Piano 1' }, { id: 'layer-1', name: 'Duplicato' }, { id: '', name: 'Non valido' }], 'legacy'), [
+  { id: 'layer-1', name: 'Piano 1' }
+]);
+assert.deepEqual(photoPointsForLayer([{ id: 'a', layerId: 'layer-1' }, { id: 'b', layerId: 'layer-2' }], 'layer-1'), [
+  { id: 'a', layerId: 'layer-1' }
+]);
 assert.equal(nextProjectName(['Rilievo 01'], ' rilievo 01 '), '');
 assert.equal(nextProjectName(['Rilievo 01'], ' Rilievo 02 '), 'Rilievo 02');
 assert.equal(isProjectSelected('Rilievo 02'), true);

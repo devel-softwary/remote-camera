@@ -12,7 +12,8 @@
       </section>
       <section class="sidebar-section cad-section"><h2>Layer</h2>
         <input id="cadFile" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.dwg,.dxf,image/png,image/jpeg,image/webp,image/gif,application/acad,image/vnd.dwg,application/dxf" class="hidden">
-        <button id="uploadCad" class="secondary" type="button">Carica immagine o DWG</button><button id="deleteCad" class="danger" type="button" disabled>Elimina</button>
+        <label for="interventionLayerSelect">Layer attivo<select id="interventionLayerSelect" disabled><option value="">Nessun layer</option></select></label>
+        <button id="uploadCad" class="secondary" type="button">Aggiungi layer</button><button id="deleteCad" class="danger" type="button" disabled>Elimina layer</button>
         <p id="cadFileName" class="small">Nessun layer caricato.</p>
       </section>
       <section id="areaSection" class="sidebar-section" aria-disabled="true"><h2>Punto foto</h2>

@@ -18,6 +18,9 @@ assert.ok(
 assert.match(controllerHtml, /<h2>Punto foto<\/h2>/);
 assert.match(controllerHtml, /id="photoPointList"/);
 assert.match(controllerHtml, /id="startPointSession"[^>]*>Avvia sessione<\/button>/);
+assert.match(controllerHtml, /id="interventionLayerSelect"/);
+assert.match(controllerHtml, />Aggiungi layer<\/button>/);
+assert.match(controllerHtml, />Elimina layer<\/button>/);
 assert.doesNotMatch(controllerHtml, /id="newArea"/);
 assert.doesNotMatch(controllerHtml, /id="(?:newMappedArea|completeMappedArea|cancelMappedArea)"/);
 assert.match(controllerHtml, /Sul layer resta disponibile solo il posizionamento dei punti foto|Aggiungi punto foto/);
