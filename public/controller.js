@@ -8,7 +8,8 @@ import { createThumbnail, deleteThumbnail, loadThumbnail, saveThumbnail, thumbna
 import { createPhotoLazyLoader } from './photo-lazy-loader.js';
 import { clampPhotoZoom, photoZoomRange } from './photo-viewer.js';
 import { CAPTURE_TIMEOUT_MS, canStartCapture, isCompletePhoto, isCurrentCapture } from './capture-lifecycle.js';
-import { deleteLayerFile, legacyLayerId, loadLayerFile, moveLayerFile, saveLayerFile } from './layer-storage.js';
+import { exportProject, importName, readProject } from './project-file.js';
+import { importLayerFiles, loadLayerFiles, deleteLayerFile, legacyLayerId, loadLayerFile, moveLayerFile, saveLayerFile } from './layer-storage.js';
 import { capturePreviewDataUrl, freezeVideoPreview } from './capture-preview.js';
 import { GENERIC_WORK_PROFILE, MARADONA_WORK_PROFILE, maradonaPointName, normalizeMaradonaLocation, normalizeWorkProfile } from './work-profile.js';
 import { cameraDiagnostics, normalizedVideoPoint } from './camera-capabilities.js';
@@ -45,6 +46,9 @@ const expiryEl = document.querySelector('#expiry');
 const projectSelect = document.querySelector('#projectSelect');
 const projectProfile = document.querySelector('#projectProfile');
 const interventionLayerSelect = document.querySelector('#interventionLayerSelect');
+const exportProjectBtn = document.querySelector('#exportProject');
+const importProjectBtn = document.querySelector('#importProject');
+const projectFile = document.querySelector('#projectFile');
 const newProjectBtn = document.querySelector('#newProject');
 const syncWorkspaceBtn = document.querySelector('#syncWorkspace');
 const renameProjectBtn = document.querySelector('#renameProject');
@@ -413,6 +417,7 @@ function updateProjectUi() {
   cadView = drawing?.view || (cadBounds && { ...cadBounds });
   layerImageUrl = drawing?.imageUrl || '';
   const drawableLayer = Boolean(cadBounds && (cadShapes.length || layerImageUrl));
+  exportProjectBtn.disabled = !projectSelected;
   renameProjectBtn.disabled = !projectSelected;
   deleteProjectBtn.disabled = !projectSelected;
   downloadProjectBtn.disabled = !canDownloadProject(project);
@@ -1165,6 +1170,59 @@ reopenAreaBtn.addEventListener('click', () => {
   const area = currentSelectedArea();
   if (!reopenInterventionArea(area)) return;
   saveWorkspace(); renderAreas(); publishActiveArea();
+});
+
+exportProjectBtn.addEventListener('click', async () => {
+  const name = projectSelect.value;
+  if (!name) return;
+  try {
+    const records = await loadLayerFiles(name);
+    if (name !== projectSelect.value) return;
+    const blob = exportProject({
+      name, profile: projectProfilesByProject[name], layers: projectLayers(name),
+      active: activeProjectLayer(name)?.id, points: projectPoints(), areas: areasByProject[name] || []
+    }, records);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = name + '.rcproj';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  } catch (error) { window.alert(error.message); }
+});
+
+importProjectBtn.addEventListener('click', () => projectFile.click());
+projectFile.addEventListener('change', async () => {
+  const [file] = projectFile.files;
+  projectFile.value = '';
+  if (!file) return;
+  importProjectBtn.disabled = true;
+  try {
+    const data = await readProject(file);
+    const name = importName(data.name, projects);
+    if (data.layers.length) await importLayerFiles(name, data.layers, data.files);
+    if (!nextProjectName(projects, name)) {
+      if (data.layers.length) await deleteLayerFile(name);
+      throw new Error('Nome progetto già presente. Riprova.');
+    }
+    projects.push(name);
+    projectProfilesByProject[name] = data.profile;
+    cadByProject[name] = data.layers;
+    activeLayerByProject[name] = data.active;
+    photoPointsByProject[name] = data.points;
+    areasByProject[name] = data.areas;
+    try { saveWorkspace(); }
+    catch (error) {
+      projects.pop();
+      for (const map of [projectProfilesByProject, cadByProject, activeLayerByProject, photoPointsByProject, areasByProject]) delete map[name];
+      saveWorkspace();
+      if (data.layers.length) await deleteLayerFile(name);
+      throw error;
+    }
+    renderProjects();
+    projectSelect.value = name;
+    projectSelect.dispatchEvent(new Event('change'));
+  } catch (error) { window.alert('Importazione non riuscita: ' + error.message); }
+  finally { importProjectBtn.disabled = false; }
 });
 
 newProjectBtn.addEventListener('click', () => {

@@ -118,3 +118,12 @@ export async function moveLayerFile(currentProject, nextProject) {
   };
   await transactionDone(transaction);
 }
+
+export async function importLayerFiles(project, layers, files) {
+  const database = await openDatabase();
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  transaction.objectStore(STORE_NAME).add({
+    project, layers: layers.map((layer, index) => createLayerRecord(project, files[index], layer.id))
+  });
+  await transactionDone(transaction);
+}
