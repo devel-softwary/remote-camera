@@ -6,9 +6,11 @@
     <aside class="sidebar sidebar-left" aria-label="Gestione progetto e layer">
       <button id="startLocalSession" type="button" disabled>Apri modalità singolo telefono</button>
       <section class="sidebar-section"><h2>Progetto</h2>
-        <label class="sr-only" for="projectSelect">Seleziona progetto</label><select id="projectSelect"><option value="">Seleziona progetto…</option></select>
+        <button id="newProject" type="button">Nuovo progetto</button>
+        <label for="projectSelect">Oppure scegli un progetto esistente<select id="projectSelect"><option value="">Seleziona progetto…</option></select></label>
         <label for="projectProfile">Tipo lavoro<select id="projectProfile" disabled><option value="generic">Generico</option><option value="maradona">Maradona · DAM</option></select></label>
-        <div class="sidebar-actions"><button id="newProject" type="button">Nuovo</button><button id="syncWorkspace" class="secondary" type="button">Sincronizza</button><button id="renameProject" class="secondary" type="button" disabled>Rinomina</button><button id="downloadProject" class="secondary" type="button" disabled>Scarica ZIP</button><button id="exportProject" class="secondary" type="button" disabled title="Esporta layer e punti senza foto">Esporta</button><button id="importProject" class="secondary" type="button">Importa</button><input id="projectFile" type="file" accept=".rcproj" hidden><button id="deleteProject" class="danger" type="button" disabled>Elimina</button></div>
+        <button id="syncWorkspace" class="secondary" type="button">Sincronizza</button>
+        <div class="sidebar-actions"><button id="renameProject" class="secondary" type="button" disabled>Rinomina</button><button id="downloadProject" class="secondary" type="button" disabled>Scarica ZIP</button><button id="exportProject" class="secondary" type="button" disabled title="Esporta layer e punti senza foto">Esporta</button><button id="importProject" class="secondary" type="button">Importa</button><input id="projectFile" type="file" accept=".rcproj" hidden><button id="deleteProject" class="danger" type="button" disabled>Elimina</button></div>
       </section>
       <section class="sidebar-section cad-section"><h2>Layer</h2>
         <input id="cadFile" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.dwg,.dxf,image/png,image/jpeg,image/webp,image/gif,application/acad,image/vnd.dwg,application/dxf" class="hidden">

@@ -10,6 +10,10 @@ assert.match(controllerHtml, /id="photoPointNameForm"/);
 assert.match(controllerHtml, /id="maradonaTower"[^>]*max="28"/);
 assert.match(controllerHtml, /id="maradonaFace"/);
 assert.match(controllerHtml, /id="maradonaNode"[^>]*max="100"/);
+const projectPanel = controllerHtml.split('<h2>Progetto</h2>')[1].split('</section>')[0];
+assert.match(projectPanel, /^\s*<button id="newProject"/);
+assert.match(projectPanel, /<label for="projectSelect">Oppure scegli un progetto esistente\s*<select id="projectSelect"/);
+
 assert.match(controllerHtml, /id="startLocalSession"/);
 assert.ok(
   controllerHtml.indexOf('id="startLocalSession"') < controllerHtml.indexOf('<h2>Progetto</h2>'),
